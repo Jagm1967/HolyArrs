@@ -170,7 +170,8 @@ func (l *Languages) appVersion() string {
 	if l.Engine == nil {
 		return ""
 	}
-	return l.Engine.AppVersion
+	v, _, _ := strings.Cut(l.Engine.AppVersion, "-")
+	return v
 }
 
 // devBuild has no published packs of its own; it takes the newest.
