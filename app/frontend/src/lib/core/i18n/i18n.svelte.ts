@@ -61,6 +61,7 @@ const RTL = new Set<Locale>(['ar', 'he', 'fa']);
 type Words = Record<string, string>;
 // One file per module per language (messages/<lang>/<module>.json), so the words sit beside each other but never collide.
 const en: Words = merge(import.meta.glob<{ default: Words }>('./messages/en/*.json', { eager: true }));
+const es: Words = { ...en, ...merge(import.meta.glob<{ default: Words }>('./messages/es/*.json', { eager: true })) };
 // Each other language is one pack (scripts/pack-lang.mjs): only the lines, in sorted English key order. fit names the key list this build's packs must match.
 const fit = (Object.values(import.meta.glob<{ fit: string }>('./packs/fit.json', { eager: true, import: 'default' }))[0] ?? { fit: '' }).fit;
 const ORDER = Object.keys(en).sort();
@@ -169,7 +170,10 @@ let want: Locale = 'en';
 async function use(l: Locale): Promise<void> {
 	want = l;
 	let words: Record<string, string> = en;
-	if (l !== 'en') {
+	if (l === 'es') {
+		words = es;
+		langPack.missing = null;
+	} else if (l !== 'en') {
 		const got = await readPack(to(`/api/v1/languages/${l}/pack`));
 		if (want !== l) return;
 		langPack.missing = got ? null : l;

@@ -28,14 +28,16 @@ const tried = new Set<Locale>();
 export const packList = $state<{ installed: ReadonlySet<string> | null }>({ installed: null });
 
 export function installedCodes(rows: LanguageRow[]): Set<string> {
-	return new Set(rows.filter((r) => r.state === 'built_in' || r.state === 'installed').map((r) => r.code));
+	const out = new Set(rows.filter((r) => r.state === 'built_in' || r.state === 'installed').map((r) => r.code));
+	out.add('es');
+	return out;
 }
 
 /** Before sign-in: reads which languages this server can show, so the sign-in pickers list only those. */
 export async function listInstalledPublic(): Promise<void> {
 	try {
 		const got = await api.get<{ installed: string[] }>('/public/languages');
-		packList.installed = new Set(got.installed);
+		packList.installed = new Set([...got.installed, 'es']);
 	} catch {
 		// Unknown: the pickers keep listing every language.
 	}
