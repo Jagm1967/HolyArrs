@@ -91,6 +91,8 @@ type Config struct {
 	SiteLogin string
 	// SiteAgent is the browser user agent sent with a cookie sign-in.
 	SiteAgent string
+	// BotCheckPin is the bot-check solver this Source's key was typed for (see bot_check_solver.go).
+	BotCheckPin string
 }
 
 // Client is a Torznab/Newznab client for one Source. It is safe for
@@ -103,6 +105,8 @@ type Client struct {
 	last time.Time
 	hits []time.Time
 	caps *Caps
+	// pass is, per host, what a bot-check solver's browser got past the check with.
+	pass map[string]*clearance
 }
 
 // New makes a Client from cfg, filling in the defaults.
@@ -274,6 +278,7 @@ func (c *Client) send(ctx context.Context, method, raw string, payload []byte, h
 			req.Header.Add(k, v)
 		}
 	}
+	pass := c.useClearance(req)
 	if req.Header.Get("User-Agent") == "" {
 		req.Header.Set("User-Agent", UserAgent)
 	}
@@ -308,6 +313,14 @@ func (c *Client) send(ctx context.Context, method, raw string, payload []byte, h
 		return nil, &Error{Kind: KindDown, Msg: "reading the answer failed"}
 	}
 	outcome = outbound.HTTPOutcome(resp.StatusCode, nil, ctx)
+	if s := c.solver(botCheck(resp, body), method, head); s != nil {
+		c.forget(req.URL.Host, pass)
+		body, err := c.solve(ctx, s, raw)
+		if err == nil {
+			outcome = outbound.HTTPOutcome(http.StatusOK, nil, ctx)
+		}
+		return body, err
+	}
 	out, err := c.judge(req, resp, body)
 	app := ""
 	if !siteFeedPath(req.URL.Path) {
@@ -493,16 +506,18 @@ type Query struct {
 
 // Item is one search result, before parsing and judging.
 type Item struct {
-	Title     string
-	GUID      string
-	Link      string
-	Size      int64
-	Protocol  string
-	Seeders   *int
-	Peers     *int
-	Published time.Time
-	InfoHash  string
-	Files     int
+	Title    string
+	GUID     string
+	Link     string
+	Size     int64
+	Protocol string
+	Seeders  *int
+	// ClaimedSeeders is the count the site gave, kept when trackers gave a different one (see realSeeders). nil: Seeders is still the site's.
+	ClaimedSeeders *int
+	Peers          *int
+	Published      time.Time
+	InfoHash       string
+	Files          int
 	// InfoURL is the release's own page on the Source; "" when it gives none.
 	InfoURL string
 	// TVDB, TMDb and IMDb are the ids the Source gives for the release's
@@ -743,6 +758,11 @@ func parseItems(body []byte, protocol string) ([]Item, error) {
 				}
 			case "infohash":
 				if h := strings.ToLower(strings.TrimSpace(a.Value)); releasename.ValidInfoHash(h) {
+					i.InfoHash = h
+				}
+			case "magneturl":
+				// Prowlarr gives magnet-only indexers (Knaben) a download address but the magnet here; its hash needs no download.
+				if h := MagnetHash(strings.TrimSpace(a.Value)); h != "" && i.InfoHash == "" {
 					i.InfoHash = h
 				}
 			case "files":

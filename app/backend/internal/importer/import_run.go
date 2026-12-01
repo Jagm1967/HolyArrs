@@ -121,7 +121,12 @@ func (im *Importer) Import(ctx context.Context, downloadID int64, dryRun bool, b
 	unpacked, cleanup, unpackWhy := unpackRars(ctx, d.ID, root, cands, rules, dryRun)
 	defer cleanup()
 	cands = append(cands, unpacked...)
-	t := Target{LibraryPath: lf.Path, FolderName: folder, TitleID: ti.ID, TitleName: ti.Name, Aliases: OtherNames(ti), Year: year, SlotIDs: d.SlotIDs, IDs: ti.SourceIDs, Naming: &ns, Edition: ver.Edition}
+	relName := ""
+	if d.ReleaseID != nil {
+		_ = db.QueryRowContext(ctx, "SELECT name FROM releases WHERE id = ?", *d.ReleaseID).Scan(&relName)
+	}
+	t := Target{LibraryPath: lf.Path, FolderName: folder, TitleID: ti.ID, TitleName: ti.Name, Aliases: OtherNames(ti), Year: year, SlotIDs: d.SlotIDs, IDs: ti.SourceIDs, Naming: &ns, Edition: ver.Edition,
+		ReleaseName: relName, oneVideo: videoFiles(cands) == 1}
 	plan := append(Plan(cands, t), bad...)
 	if unpackWhy != "" {
 		plan = append(plan, unpackStep(root, unpackWhy))
@@ -133,7 +138,11 @@ func (im *Importer) Import(ctx context.Context, downloadID int64, dryRun bool, b
 	if it.Runtime != nil {
 		minutes = *it.Runtime
 	}
-	up, err := checkUpgrade(ctx, db, sl, ver, d, plan, cands, im.refuseFakes(ctx, db), minutes)
+	original := ""
+	if ti.OriginalLanguage != nil {
+		original = *ti.OriginalLanguage
+	}
+	up, err := checkUpgrade(ctx, db, sl, ver, d, root, plan, cands, im.refuseFakes(ctx, db), minutes, original)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +157,7 @@ func (im *Importer) Import(ctx context.Context, downloadID int64, dryRun bool, b
 		im.lowSpace(ctx, lowSpace, sl.ID, ti.ID, d.ID, by)
 	}
 	if up.lie != "" && !hasMain(plan) && !gone {
-		slotTo, err := im.reject(ctx, imp, sl, d, up.lie, by, up.old != nil, ver.KeepUpToDate && it.KeepUpToDate)
+		slotTo, err := im.reject(ctx, imp, sl, d, up.lie, by, up.old != nil, mediafiles.SlotKept(sl, it.KeepUpToDate, ver.KeepUpToDate))
 		if err != nil {
 			return imp, err
 		}
@@ -160,6 +169,11 @@ func (im *Importer) Import(ctx context.Context, downloadID int64, dryRun bool, b
 		}
 		im.publish("slot", map[string]any{"id": sl.ID, "state": slotTo, "reason": up.lie})
 		im.publish("import", imp)
+		// The download is named here, not read back from the Slot: reject
+		// cleared the Slot's active download in the same write.
+		if im.OnDownloadRejected != nil {
+			im.OnDownloadRejected(ctx, d.ID)
+		}
 		if im.OnRejected != nil {
 			im.OnRejected(ctx, sl.ID)
 		}
@@ -332,7 +346,7 @@ func (im *Importer) Import(ctx context.Context, downloadID int64, dryRun bool, b
 			}
 		}
 	}
-	slotTo, reason := mediafiles.SlotNeedsADecision, im.nothingPlaced(dr, d.FilesSeen, plan)
+	slotTo, reason := mediafiles.SlotNeedsADecision, waitForFiles(d, im.nothingPlaced(dr, d.FilesSeen, plan), time.Now())
 	if why := notPlacedWhy(root, plan, imp.Result); why != "" {
 		reason = why
 	} else if why := im.unseenWhy(dr, d.FilesSeen, root, rootOK, plan, len(cands) == 0); why != "" {
@@ -396,9 +410,9 @@ func (im *Importer) Import(ctx context.Context, downloadID int64, dryRun bool, b
 			if err != nil {
 				return err
 			}
-			p := releasename.Parse(filepath.Base(step.SourceFile), releasename.Hints{})
+			name, p := t.movieName(step.SourceFile, releasename.Parse(filepath.Base(step.SourceFile), releasename.Hints{}))
+			p = withInspectedResolution(p, up.facts[step.SourceFile])
 			size := sizes[i]
-			name := strings.TrimSuffix(filepath.Base(step.SourceFile), filepath.Ext(step.SourceFile))
 			newName = name
 			f := &mediafiles.File{SlotIDs: step.TargetSlotIDs, VersionID: ver.ID, RelativePath: filepath.ToSlash(rel), Size: size, AddedAt: now,
 				Quality:   mediafiles.Quality{Resolution: p.Resolution.Value, Source: p.Source.Value, Codec: p.Codec.Value, HDR: p.HDR.Value},
@@ -435,7 +449,7 @@ func (im *Importer) Import(ctx context.Context, downloadID int64, dryRun bool, b
 		}
 		ge := false
 		if fileID > 0 {
-			ge = mediafiles.ReachesGoodEnough(newName, up.rules)
+			ge = mediafiles.ReachesGoodEnoughFor(newName, ti, up.rules)
 			if _, err := tx.Exec("UPDATE slots SET file_id = ?, active_download_id = NULL, good_enough = ? WHERE id = ?", fileID, ge, sl.ID); err != nil {
 				return err
 			}
@@ -451,7 +465,7 @@ func (im *Importer) Import(ctx context.Context, downloadID int64, dryRun bool, b
 		if err := mediafiles.MoveSlotTx(tx, sl.ID, slotTo, reason, by); err != nil {
 			return err
 		}
-		if slotTo == mediafiles.SlotInLibrary && !ge && ver.KeepUpToDate && it.KeepUpToDate {
+		if slotTo == mediafiles.SlotInLibrary && !ge && mediafiles.SlotKept(sl, it.KeepUpToDate, ver.KeepUpToDate) {
 			slotTo = mediafiles.SlotBetterWanted
 			return mediafiles.MoveSlotTx(tx, sl.ID, slotTo, reason+"; below good enough, so a better copy is sought", by)
 		}
@@ -471,6 +485,9 @@ func (im *Importer) Import(ctx context.Context, downloadID int64, dryRun bool, b
 	slotID, dlID, titleID := sl.ID, d.ID, ti.ID
 	e := &domain.Event{Actor: by, Kind: "import_" + imp.State, TitleID: &titleID, SlotID: &slotID, DownloadID: &dlID, Summary: summary,
 		Data: map[string]any{"import_id": imp.ID, "result": imp.Result, "from": imp.FromPath, "paths": planPaths(imp.Plan)}, GroupKey: "slot:" + strconv.FormatInt(slotID, 10)}
+	if up.old != nil && fileID > 0 {
+		im.markUpgrade(ctx, e.Data, map[int64]int64{up.old.ID: fileID})
+	}
 	if im.Store.AddEvent(ctx, e) == nil {
 		im.publish("event", e)
 	}

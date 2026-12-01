@@ -31,7 +31,7 @@ const (
 
 // All patterns are compiled once, at start.
 var (
-	reSitePrefix = regexp.MustCompile(`(?i)^\[?(?:www\.)[^\s\]]+\]?\s*-\s*`)
+	reSitePrefix = regexp.MustCompile(`(?i)^(?:[\[(]\s*)?(www\.)?([-a-z0-9]{1,256})\.(?:[a-z]{2,6}\.[a-z]{2,6}|xn--[a-z0-9-]{4,}|[a-z]{2,})\b(?:\s*[\])]|[ -]{2,})[ -]*`)
 	reLangCount  = regexp.MustCompile(`^\d+[xX]([A-Za-z]+)$`)
 	reSeparators = regexp.MustCompile(`[\s._()\[\]]+`)
 	reLastBrack  = regexp.MustCompile(`\[([^\[\]]+)\]\s*$`)
@@ -72,7 +72,7 @@ var tagWords = setOf(
 	"directors", "extended", "theatrical", "remastered", "imax", "unrated", "anniversary",
 	"3d", "sbs", "hsbs", "ou", "hou",
 	"proper", "repack", "rerip", "real", "internal", "sample", "featurette", "featurettes", "extras", "trailer",
-	"upscaled", "upscale", "dubbed", "hc", "hardsub", "hardcoded", "korsub", "passworded", "password",
+	"upscaled", "upscale", "aius", "uprez", "upsuhd", "upscaleduhd", "regrade", "regraded", "re-graded", "ai-enhanced", "ai-upscaled", "dubbed", "hc", "hardsub", "hardcoded", "korsub", "passworded", "password",
 	"multi", "dl", "dual",
 	// Source, size, codec and audio words that are never title words.
 	"uhdbd", "uhd-bd", "uhdbdrip", "bdlight", "hddvd", "hd-dvd", "hddvdrip", "bdmux", "brdisk", "bd25", "bd50", "bd66", "bd100",
@@ -172,9 +172,13 @@ type Hints struct {
 
 // Result is a parsed Release name.
 type Result struct {
-	Original   string          `json:"original"`
-	Kind       Field[string]   `json:"kind"`
-	Title      Field[string]   `json:"title"`
+	Original string        `json:"original"`
+	Kind     Field[string] `json:"kind"`
+	Title    Field[string] `json:"title"`
+	// KanaTitle is the title read a second way, with the kana of words that
+	// mix Latin letters and kana spelled out ("Re:ゼロ" as "Re:zero"). Empty
+	// when no word is like that.
+	KanaTitle  string          `json:"-"`
 	Year       Field[int]      `json:"year"`
 	Resolution Field[int]      `json:"resolution"`
 	Source     Field[string]   `json:"source"`
@@ -229,8 +233,8 @@ func Parse(name string, h Hints) Result {
 	flags := map[string]bool{}
 	s := strings.TrimSpace(name)
 
-	if loc := reSitePrefix.FindStringIndex(s); loc != nil {
-		s = s[loc[1]:]
+	if n := sitePrefixLen(s); n > 0 {
+		s = s[n:]
 		flags["site_prefix"] = true
 	}
 
@@ -316,7 +320,20 @@ func Parse(name string, h Hints) Result {
 	if leadGroup != "" {
 		r.Group = sure(leadGroup)
 	} else if i := strings.LastIndexByte(s, '-'); i > 0 && i < len(s)-1 && s[i-1] != ' ' && s[i+1] != ' ' {
-		after := reSeparators.Split(strings.Trim(s[i+1:], " ._"), -1)
+		tail := s[i+1:]
+		// "[DV.WEB-GROUP]": tags and the group in one last bracket. The
+		// closing bracket is not a word after the group.
+		// Only when a quality tag joins the group ("WEB-GROUP"), not a
+		// language or a plain word ("Multi-Subs", "Cut-Edition").
+		if m := reLastBrack.FindStringSubmatchIndex(s); m != nil && m[2] < i && strings.ContainsAny(s[m[2]:i], " .") {
+			w := s[m[2]:i]
+			w = w[strings.LastIndexAny(w, " ._")+1:]
+			lw := strings.ToLower(w)
+			if _, lang := langWords[lw]; isTag(w) && !lang && lw != "multi" && lw != "dual" {
+				tail = s[i+1 : m[3]]
+			}
+		}
+		after := reSeparators.Split(strings.Trim(tail, " ._"), -1)
 		before := s[:i]
 		if j := strings.LastIndexAny(before, " ._()[]"); j >= 0 {
 			before = before[j+1:]
@@ -380,13 +397,23 @@ func Parse(name string, h Hints) Result {
 	if lead != "" && !strings.Contains(strings.TrimSpace(body), " ") {
 		body = strings.ReplaceAll(body, ".", " ")
 	}
-	if sh, start, end, ok := findShow(body, lead != "", h.Show); ok {
+	sh, pre, kana, post, isShow, backwards := bracketTitleShow(body, lead != "", h.Show)
+	if !isShow && !backwards {
+		var start, end int
+		if sh, start, end, isShow = findShow(body, lead != "", h.Show); isShow {
+			pre, post = body[:start], body[end:]
+		}
+	}
+	if isShow {
 		// An anime name puts its group first; a last bracket such as
 		// "[Batch]" or "[Multi-Sub]" is then not the group.
 		if lead != "" && (r.Group.Conf == Unknown || bracketGroup) {
 			r.Group = sure(lead)
 		}
-		parseShow(&r, sh, body[:start], body[end:], trailing, lead != "", flags, h)
+		parseShow(&r, sh, pre, post, trailing, lead != "", flags, h)
+		if kana != "" {
+			r.KanaTitle = kana
+		}
 		for f := range flags {
 			r.Flags = append(r.Flags, f)
 		}
@@ -436,7 +463,8 @@ func Parse(name string, h Hints) Result {
 	} else {
 		r.Year.Conf = Unknown
 	}
-	title := strings.Join(toks[:end], " ")
+	r.KanaTitle = kanaReading(toks[:end])
+	title := strings.Join(latinRun(toks[:end]), " ")
 	if m := reArticle.FindStringSubmatch(title); m != nil {
 		title = m[2] + " " + m[1]
 	}
@@ -462,6 +490,19 @@ func Parse(name string, h Hints) Result {
 	}
 	slices.Sort(r.Flags)
 	return r
+}
+
+// sitePrefixLen is the length of a site's name in front of a Release name
+// ("[ Torrent911.io ] ", "(site.org) ", "www.site.org - "), or 0. Without
+// a bracket the domain needs "www.", so a dotted title before " - "
+// ("Dr.Dre - 2001", "Mr.Robot - S01E01") stays. "[Naruto-Kun.Hu]" is an
+// anime group, not a site.
+func sitePrefixLen(s string) int {
+	m := reSitePrefix.FindStringSubmatchIndex(s)
+	if m == nil || s[0] != '[' && s[0] != '(' && m[2] < 0 || strings.EqualFold(s[m[4]:m[5]], "naruto-kun") {
+		return 0
+	}
+	return m[1]
 }
 
 func sure[T any](v T) Field[T] { return Field[T]{v, Sure} }
@@ -681,6 +722,10 @@ func readTags(r *Result, tags []string, flags map[string]bool, h Hints) {
 		for _, code := range h.MultiLanguages {
 			addLang(code)
 		}
+		// The Source's list says what this MULTi holds, so its languages are known, not open.
+		if len(h.MultiLanguages) > 0 {
+			flags["multi_known"] = true
+		}
 	}
 	// A name that shows no language carries what its Source says every
 	// release there has (before the original-language fallback).
@@ -729,27 +774,20 @@ func readTags(r *Result, tags []string, flags map[string]bool, h Hints) {
 	set("sample", "sample")
 	set("password_hint", "passworded", "password")
 	set("extras", "featurette", "featurettes", "extras", "trailer")
-	set("upscaled", "upscaled", "upscale")
+	set("upscaled", "upscaled", "upscale", "aius", "uprez", "upsuhd", "upscaleduhd", "regrade", "regraded", "re-graded",
+		"aienhanced", "aienhance", "aiupscaled", "aiupscale", "ai-enhanced", "ai-enhance", "ai-upscaled", "ai-upscale", "theupscaler")
+	// Two-word tags, and a bare "AI" after the title on an HEVC encode:
+	// AI upscalers tag their 4K work that way.
+	for _, w := range []string{" ai enhanced ", " ai enhance ", " ai upscaled ", " ai upscale ", " the upscaler "} {
+		if strings.Contains(line, w) {
+			flags["upscaled"] = true
+		}
+	}
+	if has("ai") && has("hevc", "x265", "h265") {
+		flags["upscaled"] = true
+	}
 	set("dubbed", "dubbed")
 	set("internal", "internal")
 	set("hybrid", "hybrid")
 	_ = h
-}
-
-// allLangWords reports whether every "-" or "+" part of s is a language
-// word, so "[Hindi-English]" at the end reads as languages too.
-func allLangWords(s string) bool {
-	parts := strings.FieldsFunc(s, func(r rune) bool { return r == '-' || r == '+' })
-	for _, p := range parts {
-		if !isLangWord(p) {
-			return false
-		}
-	}
-	return len(parts) > 0
-}
-
-// subTag says t is a joined subtitle tag such as "swesub" or "nlsubs", so
-// "HUN.SWESUB" still reads Hungarian.
-func subTag(t string) bool {
-	return len(t) > 4 && (strings.HasSuffix(t, "sub") || strings.HasSuffix(t, "subs"))
 }

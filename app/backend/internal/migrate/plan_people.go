@@ -58,6 +58,7 @@ func (b *builder) people(s *Snapshot) {
 			}
 		}
 		add("ask", has("REQUEST") || pp.Role != "member")
+		add("ask_four_k", has("REQUEST_4K") || has("REQUEST_4K_MOVIE") && has("REQUEST_4K_TV"))
 		add("auto_approve", has("AUTO_APPROVE"))
 		add("auto_approve_four_k", has("AUTO_APPROVE_4K") || has("AUTO_APPROVE_4K_MOVIE") && has("AUTO_APPROVE_4K_TV"))
 		add("approve", has("MANAGE_REQUESTS"))
@@ -68,8 +69,13 @@ func (b *builder) people(s *Snapshot) {
 		var dropped []string
 		for _, p := range u.Permissions {
 			switch p {
-			case "ADMIN", "REQUEST", "AUTO_APPROVE", "MANAGE_REQUESTS", "MANAGE_SETTINGS", "AUTO_APPROVE_4K":
+			case "ADMIN", "REQUEST", "AUTO_APPROVE", "MANAGE_REQUESTS", "MANAGE_SETTINGS", "AUTO_APPROVE_4K", "REQUEST_4K":
 				continue
+			case "REQUEST_4K_MOVIE", "REQUEST_4K_TV":
+				// Both halves together became the ask-for-4K permission above.
+				if has("REQUEST_4K_MOVIE") && has("REQUEST_4K_TV") {
+					continue
+				}
 			case "AUTO_APPROVE_4K_MOVIE", "AUTO_APPROVE_4K_TV":
 				// Both halves together became the 4K permission above.
 				if has("AUTO_APPROVE_4K_MOVIE") && has("AUTO_APPROVE_4K_TV") {
@@ -465,7 +471,7 @@ func alertLeft(kind string, set map[string]any) []string {
 func (b *builder) leftBehind(s *Snapshot) {
 	b.cover("tags", "import_lists", "metadata", "app_links", "app_profiles")
 	for i, t := range s.Tags {
-		b.not(GroupOther, b.from("tags", i), t.Label, "HolyArrs has no tags")
+		b.not(GroupOther, b.from("tags", i), t.Label, "the import does not bring tags over")
 	}
 	for i, l := range s.ImportLists {
 		if (s.Kind == Radarr || s.Kind == Sonarr) && b.outsideList(s.Kind, i, l) {

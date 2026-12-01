@@ -187,6 +187,7 @@ func (im *Importer) importShow(ctx context.Context, d domain.Download, dr domain
 		}
 		plan = PlanTracks(cands, at)
 	} else {
+		t.oneVideo = videoFiles(cands) == 1
 		plan = PlanEpisodes(cands, t)
 	}
 	plan = append(plan, bad...)
@@ -215,6 +216,16 @@ func (im *Importer) importShow(ctx context.Context, d domain.Download, dr domain
 	mismatch := fakes.claimMismatch(claimed, claimSet(d, cands))
 	for i := range plan {
 		if plan[i].Method != "hardlink" {
+			continue
+		}
+		if sourceNotPresent(root, cands, plan[i].SourceFile) {
+			plan[i].Method, plan[i].TargetPath = "refuse", ""
+			plan[i].Why = append(plan[i].Why, NotPresentYetWhy)
+			continue
+		}
+		if copyInProgress(cands, plan[i].SourceFile) {
+			plan[i].Method, plan[i].TargetPath = "refuse", ""
+			plan[i].Why = append(plan[i].Why, CopyingWhy)
 			continue
 		}
 		seen := map[int64]bool{}
@@ -263,7 +274,7 @@ func (im *Importer) importShow(ctx context.Context, d domain.Download, dr domain
 		why, err := fakes.fakeFileOf(plan[i].SourceFile, music, max(minutes, 0), relName)
 		if err != nil {
 			plan[i].Method, plan[i].TargetPath = "refuse", ""
-			plan[i].Why = append(plan[i].Why, unreadable(err))
+			plan[i].Why = append(plan[i].Why, unreadable(plan[i].SourceFile, err))
 			continue
 		}
 		if why == "" {
@@ -520,7 +531,7 @@ func (im *Importer) importShow(ctx context.Context, d domain.Download, dr domain
 				}
 			}
 		default:
-			ss.outcome, ss.reason = "stuck", im.nothingMatchedIn(dr, files, music, root, rootOK, plan, len(cands) == 0)
+			ss.outcome, ss.reason = "stuck", waitForFiles(d, im.nothingMatchedIn(dr, files, music, root, rootOK, plan, len(cands) == 0), time.Now())
 			if unpackWhy != "" {
 				ss.reason = unpackWhy
 			}
@@ -534,7 +545,9 @@ func (im *Importer) importShow(ctx context.Context, d domain.Download, dr domain
 	if gone {
 		markGone(imp.Result)
 	}
-	kept := func(ss *showSlot) bool { return ver.KeepUpToDate && ss.it.KeepUpToDate && ti.KeepUpToDate }
+	kept := func(ss *showSlot) bool {
+		return ti.KeepUpToDate && mediafiles.SlotKept(ss.sl, ss.it.KeepUpToDate, ver.KeepUpToDate)
+	}
 	placed, failed := 0, 0
 	for _, r := range imp.Result {
 		switch r.Outcome {
@@ -553,8 +566,7 @@ func (im *Importer) importShow(ctx context.Context, d domain.Download, dr domain
 				continue
 			}
 			for _, f := range fs {
-				// A copy that kept some of its episodes stays in place
-				// and holds just those.
+				// A copy that kept some of its episodes stays in place and holds just those.
 				if !wholePlaced(f) {
 					rest := notIn(f.SlotIDs, placedSlot)
 					if _, err := tx.Exec("UPDATE files SET slot_ids = ?, updated_at = ?, updated_by = ? WHERE id = ?",
@@ -595,6 +607,9 @@ func (im *Importer) importShow(ctx context.Context, d domain.Download, dr domain
 			name := strings.TrimSuffix(filepath.Base(step.SourceFile), filepath.Ext(step.SourceFile))
 			if music && relName != "" {
 				name = relName
+			} else if !music {
+				name, p = t.episodeName(step.SourceFile, p)
+				p = withInspectedResolution(p, inspected[step.SourceFile])
 			}
 			f := &mediafiles.File{SlotIDs: step.TargetSlotIDs, VersionID: ver.ID, RelativePath: filepath.ToSlash(rel), Size: size, AddedAt: now,
 				Quality:   mediafiles.Quality{Resolution: p.Resolution.Value, Source: p.Source.Value, Codec: p.Codec.Value, HDR: p.HDR.Value},
@@ -629,7 +644,7 @@ func (im *Importer) importShow(ctx context.Context, d domain.Download, dr domain
 			if r.FellBack {
 				how += " (hardlink not possible)"
 			}
-			ge := mediafiles.ReachesGoodEnough(name, pr.Body)
+			ge := mediafiles.ReachesGoodEnoughFor(mediafiles.JudgeName(name, f.MediaInfo), ti, pr.Body)
 			for _, sid := range step.TargetSlotIDs {
 				ss := slots[sid]
 				if _, err := tx.Exec("UPDATE slots SET file_id = ?, active_download_id = NULL, good_enough = ? WHERE id = ?", id, ge, sid); err != nil {
@@ -725,21 +740,7 @@ func (im *Importer) importShow(ctx context.Context, d domain.Download, dr domain
 	}
 	titleID, dlID := ti.ID, d.ID
 	group := "download:" + strconv.FormatInt(d.ID, 10)
-	for _, id := range d.SlotIDs {
-		ss := slots[id]
-		if ss.live && ss.to != "" {
-			im.publish("slot", map[string]any{"id": id, "state": ss.to, "reason": ss.reason})
-		}
-		if ss.outcome == "lied" || ss.outcome == "missing" {
-			slotID := id
-			e := &domain.Event{Actor: by, Kind: "import_rejected", TitleID: &titleID, SlotID: &slotID, DownloadID: &dlID,
-				Summary: "Import rejected for " + refLabel(ss.it) + ": " + ss.reason,
-				Data:    map[string]any{"import_id": imp.ID, "release_id": d.ReleaseID, "reason": ss.reason}, GroupKey: "slot:" + strconv.FormatInt(id, 10)}
-			if im.Store.AddEvent(ctx, e) == nil {
-				im.publish("event", e)
-			}
-		}
-	}
+	im.publishSlotOutcomes(ctx, d, slots, imp.ID, titleID, by)
 	summary, placedIDs := showImportSummary(imp.State, placed, unpackWhy, d.SlotIDs, slots)
 	e := &domain.Event{Actor: by, Kind: "import_" + imp.State, TitleID: &titleID, SlotID: &firstSlot, DownloadID: &dlID, Summary: summary,
 		Data: map[string]any{"import_id": imp.ID, "result": imp.Result, "from": imp.FromPath, "paths": planPaths(imp.Plan), "slot_ids": d.SlotIDs,
@@ -747,6 +748,7 @@ func (im *Importer) importShow(ctx context.Context, d domain.Download, dr domain
 	if imp.State == "partly_done" {
 		im.noteCleanupWait(ctx, d, slots, e)
 	}
+	im.markShowUpgrade(ctx, e.Data, newFiles, len(placedIDs))
 	if im.Store.AddEvent(ctx, e) == nil {
 		im.publish("event", e)
 	}
@@ -771,6 +773,13 @@ func (im *Importer) importShow(ctx context.Context, d domain.Download, dr domain
 	}
 	if imp.State == "done" && !dryRun && im.OnImported != nil {
 		im.OnImported(ctx, d.ID)
+	}
+	// Nothing of the download was placed and every slot refused it: it may
+	// leave its Downloader (a placed file or a pack still arriving keeps it).
+	// Only a refusal on quality counts: an episode the download did not seem
+	// to hold may be there under an odd name, for an import by hand.
+	if imp.State == "rejected" && !dryRun && len(waiting) == 0 && !anyMissing(d.SlotIDs, slots) && im.OnDownloadRejected != nil {
+		im.OnDownloadRejected(ctx, d.ID)
 	}
 	if im.OnRejected != nil {
 		for _, id := range lookAgain {

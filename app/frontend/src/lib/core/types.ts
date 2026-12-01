@@ -1,7 +1,7 @@
 // Shapes of the API answers the frontend reads.
 
 export interface CopyFile {
-	ID: number; VersionID: number; RelativePath: string; Size: number; AddedAt: string; State?: string; Protected?: boolean; MediaInfo?: Record<string, unknown> | null; ReleaseName?: string | null; Quality?: Record<string, unknown> | null;
+	ID: number; VersionID: number; RelativePath: string; Size: number; AddedAt: string; State?: string; Origin?: string; Protected?: boolean; MediaInfo?: Record<string, unknown> | null; ReleaseName?: string | null; Quality?: Record<string, unknown> | null;
 }
 
 export interface SlotView {
@@ -135,6 +135,8 @@ export interface SeasonSummary {
 	missing: number;
 	not_out_yet: number;
 	better_wanted: number;
+	// Episodes whose own Keep up to date switch is on.
+	kept?: number;
 	downloading?: number;
 	failed?: number;
 	next_air_date?: string;
@@ -177,8 +179,8 @@ export interface EpisodeSlot {
 	reason?: string;
 	file_id?: number;
 	good_enough?: boolean;
-	// Set when the list is asked for with points=1.
-	points?: number;
+	keep_up_to_date?: boolean; // This Version's own choice; absent when it follows the episode and the Version.
+	points?: number; // set when the list is asked for with points=1
 	good_enough_points?: number;
 }
 
@@ -210,6 +212,8 @@ export interface VersionView {
 	library_folder_id: number;
 	folder_path: string;
 	keep_up_to_date: boolean;
+	/** The Version's Library folder is look-only: HolyArrs never changes or deletes its files. */
+	look_only?: boolean;
 }
 
 export interface Movie {
@@ -225,7 +229,7 @@ export interface Movie {
 	physical_date?: string;
 }
 
-export interface LookupMovie extends Movie {
+export interface LookupMovie extends Movie, ServerOwned {
 	title_id?: number;
 	never_add: boolean;
 	ask?: AskBrief;
@@ -237,6 +241,7 @@ export interface LookupMovie extends Movie {
 
 export type AskState = 'asked' | 'approved' | 'turned_down' | 'available';
 
+/** owned_on: the media servers holding it in a library counted as owned. */ export type ServerOwned = { owned_on?: string[] };
 export interface AskBrief {
 	id: number;
 	state: AskState;
@@ -259,7 +264,7 @@ export interface AskStep {
 	next_search?: string;
 }
 
-export interface Ask {
+export interface Ask extends ServerOwned {
 	id: number;
 	kind: string;
 	tmdb_id: string;
@@ -743,7 +748,7 @@ export interface SearchView {
 	error?: string;
 }
 
-export interface LookupShow {
+export interface LookupShow extends ServerOwned {
 	source: string;
 	name: string;
 	year?: number;

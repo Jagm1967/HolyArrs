@@ -16,6 +16,7 @@ import (
 	domain "github.com/HolyArrs/holyarrs/app/backend/internal/core/model"
 
 	"github.com/HolyArrs/holyarrs/app/backend/internal/core/secrets"
+	"github.com/HolyArrs/holyarrs/app/backend/internal/sources"
 )
 
 var (
@@ -27,7 +28,7 @@ var (
 	ErrDelugeLabel = errors.New("Deluge labels use only lowercase letters, digits, _ - and .")
 	ErrAria2Folder = errors.New("aria2 keeps each category in a folder, so the category must be a plain folder name")
 	ErrPriority    = errors.New("priority must be 1 to 50 (1 is used first)")
-	ErrPathMap     = errors.New("each path map needs both paths, each starting with / or a drive letter")
+	ErrPathMap     = errors.New("each path map needs both paths, each starting with /, a drive letter or \\\\server\\share")
 	ErrUsername    = errors.New("the sign-in name must be at most 100 characters")
 	ErrKeyNeed     = errors.New("SABnzbd needs its API key (SABnzbd: Config > General)")
 	ErrQbitKey     = errors.New("qBittorrent needs an API key (qBittorrent 5.2 or newer: Options > Web UI > API key) or a user name and password")
@@ -63,9 +64,16 @@ type Input struct {
 	// AfterSeeding: left out, the choice stays as it is.
 	AfterSeeding *SeedingChoice `json:"after_seeding"`
 	// CategoryAfterImport: "" clears it; qBittorrent only.
-	CategoryAfterImport *string `json:"category_after_import"`
+	CategoryAfterImport       *string `json:"category_after_import"`
+	AfterImportPerType        *bool   `json:"after_import_per_type"`
+	CategoryAfterImportMovies *string `json:"category_after_import_movies"`
+	CategoryAfterImportShows  *string `json:"category_after_import_shows"`
+	CategoryAfterImportMusic  *string `json:"category_after_import_music"`
 	// OwnOnly: show and change only HolyArrs's own items.
 	OwnOnly *bool `json:"own_only"`
+	// Protocol is the download type of a "plugin" Downloader, one its
+	// plugin declares; other kinds ignore it.
+	Protocol string `json:"protocol"`
 }
 
 // HealthView is the stored health of a Downloader as shown to users.
@@ -206,7 +214,17 @@ func Remove(ctx context.Context, s *database.Store, id int64, by domain.Actor) e
 		}
 		d.Removed, d.State = true, "disabled"
 		d.Name = d.Name + " (removed " + strconv.FormatInt(id, 10) + ")"
-		return database.Update(tx, "downloaders", &d, by)
+		if err := database.Update(tx, "downloaders", &d, by); err != nil {
+			return err
+		}
+		// A failed or vanished download has nothing left to change in a removed
+		// Downloader and no button could end it, so it is closed with it. A download
+		// that failed for dangerous files keeps its reason: Sources still blocks it by that.
+		_, err = tx.Exec(`UPDATE downloads SET state = 'cleaned', cleaned_at = ?, updated_at = ?,
+			state_reason = CASE WHEN state_reason LIKE 'dangerous files%' THEN state_reason ELSE 'the Downloader was removed' END
+			WHERE downloader_id = ? AND state IN ('failed', 'vanished')`,
+			database.FormatTime(time.Now()), database.FormatTime(time.Now()), id)
+		return err
 	})
 }
 
@@ -268,7 +286,7 @@ func hostOf(raw string) string {
 }
 
 func absPath(p string) bool {
-	return strings.HasPrefix(p, "/") || len(p) >= 3 && p[1] == ':' && (p[2] == '\\' || p[2] == '/')
+	return strings.HasPrefix(p, "/") || strings.HasPrefix(p, `\\`) || len(p) >= 3 && p[1] == ':' && (p[2] == '\\' || p[2] == '/')
 }
 
 func fill(in Input, d *domain.Downloader, isNew bool) error {
@@ -285,6 +303,12 @@ func fill(in Input, d *domain.Downloader, isNew bool) error {
 			d.Protocol = "usenet"
 		case "plugin-torrent":
 			d.Protocol = "torrent"
+		case "plugin":
+			if isNew {
+				d.Protocol = in.Protocol
+			} else if in.Protocol != "" && in.Protocol != d.Protocol {
+				return ErrAdapter
+			}
 		default:
 			return ErrAdapter
 		}
@@ -298,6 +322,9 @@ func fill(in Input, d *domain.Downloader, isNew bool) error {
 			return ErrURL
 		}
 		d.URL = raw
+		if id, _ := PluginID(d.URL); d.Adapter == "plugin" && !sources.PluginTypeOK(id, d.Protocol) {
+			return ErrAdapter
+		}
 	} else if raw != "" || isNew {
 		u, err := url.Parse(raw)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" {
@@ -383,6 +410,30 @@ func fill(in Input, d *domain.Downloader, isNew bool) error {
 		}
 		d.CategoryAfterImport = c
 	}
+	if in.AfterImportPerType != nil {
+		d.AfterImportPerType = *in.AfterImportPerType
+	}
+	if in.CategoryAfterImportMovies != nil {
+		c, err := checkCategory(*in.CategoryAfterImportMovies, d.Adapter)
+		if err != nil {
+			return err
+		}
+		d.CategoryAfterImportMovies = c
+	}
+	if in.CategoryAfterImportShows != nil {
+		c, err := checkCategory(*in.CategoryAfterImportShows, d.Adapter)
+		if err != nil {
+			return err
+		}
+		d.CategoryAfterImportShows = c
+	}
+	if in.CategoryAfterImportMusic != nil {
+		c, err := checkCategory(*in.CategoryAfterImportMusic, d.Adapter)
+		if err != nil {
+			return err
+		}
+		d.CategoryAfterImportMusic = c
+	}
 	if err := checkAfterImport(*d); err != nil {
 		return err
 	}
@@ -456,14 +507,19 @@ func checkCategory(raw, adapter string) (string, error) {
 // checkAfterImport refuses a category after import on anything but
 // qBittorrent, and one that is a main category.
 func checkAfterImport(d domain.Downloader) error {
-	if d.CategoryAfterImport == "" {
-		return nil
+	for _, c := range []string{d.CategoryAfterImport, d.CategoryAfterImportMovies, d.CategoryAfterImportShows, d.CategoryAfterImportMusic} {
+		if c == "" {
+			continue
+		}
+		if d.Adapter != "qbittorrent" {
+			return ErrAfterImportCategory
+		}
+		if hasCategory(mainCategories(d), c) {
+			return ErrAfterImportSame
+		}
 	}
-	if d.Adapter != "qbittorrent" {
+	if d.AfterImportPerType && d.Adapter != "qbittorrent" {
 		return ErrAfterImportCategory
-	}
-	if hasCategory(mainCategories(d), d.CategoryAfterImport) {
-		return ErrAfterImportSame
 	}
 	return nil
 }
@@ -471,5 +527,6 @@ func checkAfterImport(d domain.Downloader) error {
 // mainCategories are the categories new items go to, without the one after import.
 func mainCategories(d domain.Downloader) []string {
 	d.CategoryAfterImport = ""
+	d.CategoryAfterImportMovies, d.CategoryAfterImportShows, d.CategoryAfterImportMusic = "", "", ""
 	return d.Categories()
 }

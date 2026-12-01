@@ -108,11 +108,13 @@ ads
 adult
 advanced
 after
+after_import_per_type
 after_seeding
 age
 ageHours
 ageMinutes
 age_seconds
+agree
 ai
 ai_translated
 airDate
@@ -174,8 +176,10 @@ anidb
 anidb_season
 anilist
 anime
+anime_library_folder_id
 anime_pattern
 answered
+answers
 apiKey
 api_compat
 api_key
@@ -236,6 +240,7 @@ attention
 attributes
 attribution
 audio
+audio_channels
 audio_languages
 audio_tracks
 audio_unknown
@@ -341,6 +346,9 @@ cat
 categories
 category
 category_after_import
+category_after_import_movies
+category_after_import_music
+category_after_import_shows
 category_movies
 category_music
 category_shows
@@ -357,6 +365,7 @@ characters
 chart_rank
 chart_region
 chat_id
+check
 check_on
 checked
 checked_at
@@ -430,6 +439,7 @@ content_path
 content_ratings
 content_urls
 controls
+cookies
 copies
 copies_expected
 copy
@@ -471,6 +481,7 @@ data
 data_compat
 date
 dateAdded
+date_uploaded_unix
 dates
 day
 day_down
@@ -517,6 +528,7 @@ digital_date
 dir
 directors
 disabled_reason
+disagree
 disambiguation
 disc
 disc_count
@@ -557,6 +569,7 @@ download_dir
 download_id
 download_path
 download_payload_rate
+download_types
 downloaded
 downloader
 downloader_folders
@@ -797,6 +810,7 @@ good_enough_points
 good_enough_to
 grab_spacing_seconds
 grabs
+grabs_30d
 grabs_per_window
 grant_types
 grants
@@ -873,6 +887,7 @@ i
 icon
 icon_url
 id
+id_files
 ids
 ignore_picture_tracks
 illegal
@@ -884,6 +899,7 @@ imdb
 imdbId
 imdbRating
 imdbVotes
+imdb_code
 imdb_id
 imdb_rating
 imdb_votes
@@ -981,6 +997,7 @@ lang
 langlist
 language
 languageProfileId
+language_packs
 language_profiles
 languages
 lastAired
@@ -996,6 +1013,7 @@ last_checked
 last_error
 last_failure
 last_good
+last_grab
 last_history_update
 last_job
 last_job_ended
@@ -1036,6 +1054,7 @@ length_min
 length_ms
 level
 lib
+libraries
 library
 library_folder_id
 library_folders
@@ -1123,7 +1142,9 @@ me
 media
 mediaInfo
 mediaServerType
+media_libraries
 media_server
+media_server_name
 media_type
 mediatype
 meets_version
@@ -1351,6 +1372,7 @@ op
 openSubsonicExtensions
 open_files
 opens
+opens_on
 opensubtitles
 options
 order
@@ -1385,6 +1407,7 @@ overviewTranslations
 own_keys_note
 own_only
 owned
+owned_on
 owned_titles
 owner
 owner_active
@@ -1524,6 +1547,7 @@ pressing_rule
 pressings
 pressings_chosen
 prev
+preview
 previous
 previousAiring
 primary-type
@@ -1643,6 +1667,7 @@ releaseWeight
 release_date
 release_dates
 release_gate
+release_group
 release_group_count
 release_group_id
 release_groups
@@ -1725,6 +1750,7 @@ runtime_minutes
 s
 sabnzbd
 salt
+same_as
 sample_rate
 savePath
 save_path
@@ -1733,6 +1759,7 @@ saved_at
 scan
 scene
 sceneName
+scene_name
 schedule
 schema
 schema_events
@@ -1762,6 +1789,7 @@ season_count
 season_folder_pattern
 season_folders
 season_number
+season_numbers
 season_pack_prefer
 season_pack_upgrade
 season_title
@@ -1825,6 +1853,7 @@ share_limit_action
 share_ratio
 shelf
 show
+show_anime_library_folder_id
 show_colon
 show_days
 show_folder_pattern
@@ -1855,6 +1884,7 @@ similar
 since
 site
 site_agent
+site_forced
 site_format
 site_hi
 site_id
@@ -2021,6 +2051,7 @@ text
 theaters
 theirs
 thetvdb
+through
 thumb
 ticket
 tier
@@ -2215,6 +2246,7 @@ used_at
 used_by
 usenet_delay
 user
+user_agent
 user_code
 user_fingerprint
 user_id
@@ -2242,6 +2274,7 @@ versions
 via
 via_plugin
 videoDetails
+video_codec
 videoname
 videos
 view
@@ -2254,6 +2287,7 @@ w
 wait_days
 wait_minutes_torrent
 wait_minutes_usenet
+wait_since
 waiting
 want
 wanted

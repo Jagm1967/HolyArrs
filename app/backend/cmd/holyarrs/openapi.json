@@ -157,6 +157,13 @@
               "none"
             ],
             "type": "string"
+          },
+          "tags": {
+            "description": "Tags put on the title next to its Library folder's tags for new titles; tagged Sources and Downloaders serve only titles that share one. Cleaned like every tag: lowercase, spaces become '-', at most 20 of 40 characters.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -196,6 +203,13 @@
           },
           "search_on_add": {
             "type": "boolean"
+          },
+          "tags": {
+            "description": "Tags put on the title next to its Library folder's tags for new titles; tagged Sources and Downloaders serve only titles that share one. Cleaned like every tag: lowercase, spaces become '-', at most 20 of 40 characters.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -2190,7 +2204,7 @@
           "stalled_after_hours": {
             "default": 6,
             "maximum": 168,
-            "minimum": 1,
+            "minimum": 0.1,
             "type": "number"
           },
           "try_next_downloader": {
@@ -2455,6 +2469,16 @@
           "holding_days": {
             "description": "Days files stay in the holding folder; 0 keeps them.",
             "type": "integer"
+          },
+          "id_files": {
+            "description": "ID files written into each show and movie folder so a media server matches it by id: off, plex (a show's .plexmatch), nfo (tvshow.nfo, movie.nfo) or both.",
+            "enum": [
+              "off",
+              "plex",
+              "nfo",
+              "both"
+            ],
+            "type": "string"
           },
           "min_free_mb": {
             "description": "Free space an import must leave on the disk.",
@@ -3750,6 +3774,16 @@
       "MyProfile": {
         "properties": {
           "display_name": {
+            "type": "string"
+          },
+          "opens_on": {
+            "description": "The page the app opens on: home, explore, popular (New & Popular) or library.",
+            "enum": [
+              "home",
+              "explore",
+              "popular",
+              "library"
+            ],
             "type": "string"
           },
           "username": {
@@ -5739,6 +5773,17 @@
             "description": "masked when set",
             "type": "string"
           },
+          "site": {
+            "description": "Built-in site for format site: knaben, torrentscsv, subsplease, yts or iptorrents. YTS searches movies from yts.pw through its JSON API.",
+            "enum": [
+              "knaben",
+              "torrentscsv",
+              "subsplease",
+              "yts",
+              "iptorrents"
+            ],
+            "type": "string"
+          },
           "state": {
             "enum": [
               "enabled",
@@ -5887,7 +5932,8 @@
             "enum": [
               "torznab",
               "newznab",
-              "rss"
+              "rss",
+              "site"
             ],
             "type": "string"
           },
@@ -5967,6 +6013,17 @@
             "type": "boolean"
           },
           "proxy_password": {
+            "type": "string"
+          },
+          "site": {
+            "description": "Built-in site for format site: knaben, torrentscsv, subsplease, yts or iptorrents. YTS searches movies from yts.pw through its JSON API.",
+            "enum": [
+              "knaben",
+              "torrentscsv",
+              "subsplease",
+              "yts",
+              "iptorrents"
+            ],
             "type": "string"
           },
           "tags": {
@@ -6067,12 +6124,13 @@
             "type": "string"
           },
           "made": {
-            "description": "What made the subtitle when a person did not: HolyArrs's own translation (whole or partial) or a site's machine-made file. Left out: a person.",
+            "description": "What made the subtitle when a person did not: HolyArrs's own translation (whole or partial), a site's machine-made file, or a file written from the video's own audio (transcribed, from a plugin site). Left out: a person.",
             "enum": [
               "translated",
               "translated_partial",
               "ai_translated",
-              "machine_translated"
+              "machine_translated",
+              "transcribed"
             ],
             "type": "string"
           },
@@ -6613,6 +6671,7 @@
             "enum": [
               "opensubtitles",
               "subdl",
+              "titlovi",
               "podnapisi",
               "gestdown",
               "addic7ed",
@@ -6621,7 +6680,8 @@
               "bsplayer",
               "napiprojekt",
               "napisy24",
-              "assrt"
+              "assrt",
+              "plugin"
             ],
             "type": "string"
           },
@@ -6898,6 +6958,16 @@
             "type": "integer"
           },
           "release_gate": {
+            "type": "string"
+          },
+          "season_choice": {
+            "description": "Shows only.",
+            "enum": [
+              "all",
+              "future",
+              "latest",
+              "none"
+            ],
             "type": "string"
           },
           "tags": {
@@ -7306,6 +7376,16 @@
             "type": "string"
           },
           "name": {
+            "type": "string"
+          },
+          "opens_on": {
+            "description": "The page the app opens on: home, explore, popular (New & Popular) or library.",
+            "enum": [
+              "home",
+              "explore",
+              "popular",
+              "library"
+            ],
             "type": "string"
           },
           "rating_country": {
@@ -11104,7 +11184,7 @@
     },
     "/api/v1/auth/oidc/start": {
       "post": {
-        "description": "Starts one bounded browser-bound authorization-code flow with state, nonce and PKCE S256. Returns the fixed provider authorization URL.",
+        "description": "Starts one bounded browser-bound authorization-code flow with state, nonce and PKCE S256. Returns the fixed provider authorization URL. At another address than the redirect URL's it starts nothing and returns continue_at, the sign-in page to go on at.",
         "responses": {
           "200": {
             "description": "Accepted."
@@ -17799,7 +17879,7 @@
     },
     "/api/v1/files/{id}/subtitles/choose": {
       "post": {
-        "description": "Saves one candidate from the choices at any score; it replaces a subtitle HolyArrs saved for that language (held aside).",
+        "description": "Saves one candidate from the choices at any score; it replaces a subtitle HolyArrs saved for that language (held aside). A plugin site's candidate is made in a Job of its own, which may take an hour: the answer is then 202.",
         "operationId": "chooseSubtitle",
         "parameters": [
           {
@@ -17848,6 +17928,26 @@
               }
             },
             "description": "Saved path."
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "making": {
+                      "description": "A plugin site makes it in a Job of its own.",
+                      "type": "boolean"
+                    },
+                    "path": {
+                      "description": "Empty until the Job saves it.",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A plugin site is making it."
           },
           "400": {
             "content": {
@@ -20586,7 +20686,7 @@
     },
     "/api/v1/media-servers/{id}/libraries": {
       "get": {
-        "description": "The movie, TV and music libraries on the server, each with its folders and whether the owner turned it on.",
+        "description": "The movie, TV and music libraries on the server, each with its folders, whether the owner turned it on and whether its titles count as owned, plus what the last owned read found.",
         "operationId": "listMediaServerLibraries",
         "parameters": [
           {
@@ -20618,6 +20718,9 @@
                           "on": {
                             "type": "boolean"
                           },
+                          "owned": {
+                            "type": "boolean"
+                          },
                           "paths": {
                             "items": {
                               "type": "string"
@@ -20631,6 +20734,21 @@
                         "type": "object"
                       },
                       "type": "array"
+                    },
+                    "owned": {
+                      "properties": {
+                        "movies": {
+                          "type": "integer"
+                        },
+                        "read_at": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "shows": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
                     }
                   },
                   "type": "object"
@@ -20705,6 +20823,69 @@
           }
         },
         "summary": "Pick a media server's libraries",
+        "x-holyarrs-part": "core",
+        "x-holyarrs-permission": "settings",
+        "x-holyarrs-scope": "write"
+      }
+    },
+    "/api/v1/media-servers/{id}/owned": {
+      "put": {
+        "description": "Saves which of the server's movie and TV libraries count as owned and reads them now, in the background. Every title in them then shows as had (owned_on) on Explore, title pages and search, and a plain ask for it is refused, though HolyArrs holds no file. Plex, Jellyfin and Emby only; an empty list stops counting the server's titles at once.",
+        "operationId": "pickMediaServerOwnedLibraries",
+        "parameters": [
+          {
+            "description": "The record id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "keys": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "keys": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "reading": {
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Pick a media server's owned libraries",
         "x-holyarrs-part": "core",
         "x-holyarrs-permission": "settings",
         "x-holyarrs-scope": "write"
@@ -23616,6 +23797,63 @@
         "x-holyarrs-scope": "write"
       }
     },
+    "/api/v1/my/opens-on": {
+      "put": {
+        "description": "Saves the page the app opens on for me: home or explore. A link to another page still opens that page.",
+        "operationId": "putMyOpensOn",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "opens_on": {
+                    "enum": [
+                      "home",
+                      "explore",
+                      "popular",
+                      "library"
+                    ],
+                    "example": "explore",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "opens_on"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyProfile"
+                }
+              }
+            },
+            "description": "Saved."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not home or explore."
+          }
+        },
+        "summary": "Set the page the app opens on",
+        "x-holyarrs-part": "core",
+        "x-holyarrs-permission": "signed_in",
+        "x-holyarrs-scope": "write"
+      }
+    },
     "/api/v1/my/plex-watchlist": {
       "get": {
         "description": "My Plex watchlist switches, when it was last read and the newest entries with what came of each. Reads nothing from Plex.",
@@ -25547,6 +25785,30 @@
         "x-holyarrs-scope": "admin"
       }
     },
+    "/api/v1/plugin-hooks/botcheck": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "A job, or 204 when none came"
+          }
+        },
+        "summary": "Next bot-check page for a plugin to open",
+        "x-holyarrs-part": "core",
+        "x-holyarrs-permission": "owner",
+        "x-holyarrs-scope": "admin"
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Answer taken"
+          }
+        },
+        "summary": "Answer a bot-check page",
+        "x-holyarrs-part": "core",
+        "x-holyarrs-permission": "owner",
+        "x-holyarrs-scope": "admin"
+      }
+    },
     "/api/v1/plugin-hooks/downloader": {
       "get": {
         "responses": {
@@ -25605,6 +25867,42 @@
           }
         },
         "summary": "Link code for a plugin",
+        "x-holyarrs-part": "core",
+        "x-holyarrs-permission": "owner",
+        "x-holyarrs-scope": "admin"
+      }
+    },
+    "/api/v1/plugin-hooks/links": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "The people who linked the plugin, each with the outside account the plugin named"
+          }
+        },
+        "summary": "A plugin's own links",
+        "x-holyarrs-part": "core",
+        "x-holyarrs-permission": "owner",
+        "x-holyarrs-scope": "admin"
+      }
+    },
+    "/api/v1/plugin-hooks/links/{user}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The plugin's links after the person was removed"
+          }
+        },
+        "summary": "Remove a plugin's link to a person",
         "x-holyarrs-part": "core",
         "x-holyarrs-permission": "owner",
         "x-holyarrs-scope": "admin"
@@ -25738,6 +26036,30 @@
           }
         },
         "summary": "Short-lived stream link for a media file",
+        "x-holyarrs-part": "core",
+        "x-holyarrs-permission": "owner",
+        "x-holyarrs-scope": "admin"
+      }
+    },
+    "/api/v1/plugin-hooks/subtitles": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "A job (search, or make one offered subtitle), or 204 when none came"
+          }
+        },
+        "summary": "Next subtitle-site job for a plugin",
+        "x-holyarrs-part": "core",
+        "x-holyarrs-permission": "owner",
+        "x-holyarrs-scope": "admin"
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Answer taken"
+          }
+        },
+        "summary": "Answer a subtitle-site job",
         "x-holyarrs-part": "core",
         "x-holyarrs-permission": "owner",
         "x-holyarrs-scope": "admin"
@@ -26065,6 +26387,23 @@
           }
         },
         "summary": "Let plugins that list websites run without the network lock",
+        "x-holyarrs-part": "core",
+        "x-holyarrs-permission": "owner",
+        "x-holyarrs-scope": "admin"
+      }
+    },
+    "/api/v1/plugins/refresh": {
+      "post": {
+        "description": "Owner only, never with an API key. Fetches the signed plugin lists and the language list from the plugin list server now instead of at the next 6-hour check; a second press within 30 seconds fetches nothing and answers changed false.",
+        "responses": {
+          "200": {
+            "description": "The plugin list, and whether a newer signed list came"
+          },
+          "502": {
+            "description": "The plugin list server could not be reached or its lists did not check out"
+          }
+        },
+        "summary": "Refresh the plugin lists",
         "x-holyarrs-part": "core",
         "x-holyarrs-permission": "owner",
         "x-holyarrs-scope": "admin"
@@ -33433,6 +33772,47 @@
         "x-holyarrs-scope": "write"
       }
     },
+    "/api/v1/titles/{id}/files/{fid}/save": {
+      "get": {
+        "description": "Sends one Library file as it is (no conversion) as an attachment named after the file, with range requests (Range, If-Range) so a broken save can resume; HEAD works too. Needs the save_files permission, which only the owner has until the owner gives it; a Kid account never has it. Only the main file of a Version of that title, present on disk inside its Library folder, is sent; a subtitle or other side file, a missing file, a folder, a link out of the Library folder or a file of another title answers 404. Plugins can't use it. Each save that starts from the first byte writes a file_saved Event (title and file ids).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "fid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file."
+          },
+          "206": {
+            "description": "The asked range of the file."
+          },
+          "403": {
+            "description": "No save_files permission, or the key's scope does not cover it."
+          },
+          "404": {
+            "description": "No such title or file, or not one that can be saved."
+          }
+        },
+        "summary": "Save a file to your device",
+        "x-holyarrs-part": "title",
+        "x-holyarrs-permission": "save_files",
+        "x-holyarrs-scope": "read"
+      }
+    },
     "/api/v1/titles/{id}/follow": {
       "delete": {
         "description": "No more new-episode or new-album notices for this title.",
@@ -35560,6 +35940,31 @@
         "x-holyarrs-scope": "admin"
       }
     },
+    "/api/v1/users/invite-media": {
+      "get": {
+        "description": "Owner only: the connected Jellyfin and Emby servers an invite can make accounts on, each with the libraries a new account can be given (id and name). A server that did not answer carries error and no libraries.",
+        "operationId": "inviteMediaServers",
+        "responses": {
+          "200": {
+            "description": "The servers and their libraries."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Only the owner."
+          }
+        },
+        "summary": "Servers an invite can make accounts on",
+        "x-holyarrs-part": "core",
+        "x-holyarrs-permission": "owner",
+        "x-holyarrs-scope": "admin"
+      }
+    },
     "/api/v1/users/invites": {
       "get": {
         "description": "Open and used invites, newest first, each with the age-rating limit the new person gets.",
@@ -35585,7 +35990,7 @@
         "x-holyarrs-scope": "admin"
       },
       "post": {
-        "description": "Answers the invite link once; it ends after its days (1 to 30). max_rating is a Kid's age-rating limit: one value from G, PG, PG-13, R, NC-17 or TV-Y, TV-Y7, TV-G, TV-PG, TV-14, TV-MA, or empty for no limit. rating_country is US (only US ratings are known for now). The person who joins gets the invite's limit. Only member invites can carry a limit; an unknown rating, a country other than US, or a limit on an admin invite answers 400. A person with a limit may hold only the ask and auto_approve permissions; any other permission with a limit answers 400 \"A Kid account can only ask for titles.\"",
+        "description": "Answers the invite link once; it ends after its days (1 to 30). max_rating is a Kid's age-rating limit: one value from G, PG, PG-13, R, NC-17 or TV-Y, TV-Y7, TV-G, TV-PG, TV-14, TV-MA, or empty for no limit. rating_country is US (only US ratings are known for now). The person who joins gets the invite's limit. Only member invites can carry a limit; an unknown rating, a country other than US, or a limit on an admin invite answers 400. A person with a limit may hold only the ask and auto_approve permissions; any other permission with a limit answers 400 \"A Kid account can only ask for titles.\" media_server (owner only) makes each person who joins with a name and password an account with the same name and password on that Jellyfin or Emby server, linked to them; media_libraries lists the library ids from GET /api/v1/users/invite-media it may see, or is left out for every library.",
         "operationId": "makeInvite",
         "requestBody": {
           "content": {
@@ -35597,6 +36002,15 @@
                   },
                   "max_rating": {
                     "type": "string"
+                  },
+                  "media_libraries": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "media_server": {
+                    "type": "integer"
                   },
                   "note": {
                     "type": "string"
@@ -35711,6 +36125,135 @@
           }
         },
         "summary": "Accounts on the connected servers",
+        "x-holyarrs-part": "core",
+        "x-holyarrs-permission": "owner",
+        "x-holyarrs-scope": "admin"
+      }
+    },
+    "/api/v1/users/new-people": {
+      "put": {
+        "description": "Owner only. The request permissions every new member starts with: people who sign in with Plex, Jellyfin, Emby, single sign-on or a trusted proxy, people imported from a media server, and invites that pick none. Kids stay ask-only. Only ask, ask_four_k, auto_approve and auto_approve_four_k are accepted; auto_approve_four_k needs auto_approve and ask_four_k.",
+        "operationId": "setNewPeoplePerms",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "perms": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "perms"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "options": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "perms": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "to_change": {
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Saved."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "A permission is unknown, not allowed for new people, or 4K is ticked without auto-approve."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Only the owner, with a recent password sign-in."
+          }
+        },
+        "summary": "Choose what new people start with",
+        "tags": [
+          "People"
+        ],
+        "x-holyarrs-part": "core",
+        "x-holyarrs-permission": "owner",
+        "x-holyarrs-scope": "admin"
+      }
+    },
+    "/api/v1/users/new-people/apply": {
+      "post": {
+        "description": "Owner only. Sets the saved list on every member who is not a Kid, leaving the owner, admins, Kids and any other power a member holds alone. Answers how many members changed.",
+        "operationId": "applyNewPeoplePerms",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "changed": {
+                      "type": "integer"
+                    },
+                    "perms": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Only the owner, with a recent password sign-in."
+          }
+        },
+        "summary": "Apply what new people start with to current members",
+        "tags": [
+          "People"
+        ],
         "x-holyarrs-part": "core",
         "x-holyarrs-permission": "owner",
         "x-holyarrs-scope": "admin"
@@ -36409,7 +36952,7 @@
   "x-holyarrs-scopes": {
     "admin": "People, invites, ask limits, API keys, password and two-factor sign-in, sign-in settings, backups (list, download, restore) and the outside-service key settings: every route only the owner or an admin may use, the key and sign-in routes of My account, and every GET route not marked read. Making or promoting an admin also needs the control scope.",
     "all": "Read, write and admin together (every route but the controls). Every key made before scopes existed holds this one.",
-    "compat": "The arr API only (/sonarr/ and /radarr/, for Seerr and Overseerr). Only the keys made for it (POST /api/v1/settings/old-app-api/keys/{side}) hold this scope; an API key cannot be made with it.",
+    "compat": "The arr API only (/sonarr/ and /radarr/, for Seerr and Overseerr, and /lidarr/ for Prowlarr). Only the keys made for it (POST /api/v1/settings/old-app-api/keys/{side}) hold this scope; an API key cannot be made with it.",
     "control": "The controls: part switches, stage pause, resume and restart, reconnecting one linked app, whole-app restart, restart in safe mode and shut down.",
     "health_read": "Health states only, for monitoring companions.",
     "mcp": "An AI connection only: the AI tools route and nothing else. The tools act as the key's person, within their permissions.",

@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/HolyArrs/holyarrs/app/backend/internal/importer"
 	"github.com/HolyArrs/holyarrs/app/backend/internal/mediafiles"
 
 	domain "github.com/HolyArrs/holyarrs/app/backend/internal/core/model"
@@ -122,6 +123,7 @@ func (s *Service) Register(q *jobs.Queue) {
 	q.Handle(KindRescan, s.handleRescan)
 	q.Handle(KindRescanTitle, s.handleRescanTitle)
 	q.Handle(KindRecheckPickRules, s.handleRecheckPickRules)
+	q.Handle(KindWriteIDFiles, s.handleWriteIDFiles)
 }
 
 func (s *Service) Publish(topic string, v any) {
@@ -250,6 +252,10 @@ func (s *Service) handleScan(ctx context.Context, r *jobs.Run) error {
 	}
 	titleID := r.Job.Subject.ID
 	db := s.Store.Read()
+	var kind, state string
+	if err := db.QueryRowContext(ctx, "SELECT kind, state FROM titles WHERE id = ?", titleID).Scan(&kind, &state); err == nil && kind == "artist" && state == "removed" {
+		return nil // the artist was removed after this scan was queued
+	}
 	vs, err := database.Select[mediafiles.Version](ctx, db, "versions", "title_id = ? ORDER BY id", titleID)
 	if err != nil {
 		return err
@@ -274,7 +280,7 @@ func (s *Service) handleScan(ctx context.Context, r *jobs.Run) error {
 				if err == nil && d.IsDir() && p != dir && NasSystemDir(d.Name()) {
 					return filepath.SkipDir
 				}
-				if err == nil && !d.IsDir() && videoExt[strings.ToLower(filepath.Ext(p))] {
+				if err == nil && !d.IsDir() && !importer.IsAppleDouble(d.Name()) && videoExt[strings.ToLower(filepath.Ext(p))] {
 					rel, _ := filepath.Rel(dir, p)
 					videos = append(videos, filepath.ToSlash(rel))
 				}
